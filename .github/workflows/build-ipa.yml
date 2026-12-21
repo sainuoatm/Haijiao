@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: macos-15-intel
@@ -28,9 +31,18 @@ jobs:
           APP=$(find build -name "Haijiao.app" -path "*Release-iphoneos*" | head -1)
           mkdir -p Payload
           cp -R "$APP" Payload/
-          zip -r Haijiao-unsigned.ipa Payload
-          unzip -l Haijiao-unsigned.ipa | grep -q "Payload/Haijiao.app/" || { echo "IPA structure invalid"; exit 1; }
+          zip -r hj-reader-unsigned.ipa Payload
+          unzip -l hj-reader-unsigned.ipa | grep -q "Payload/Haijiao.app/" || { echo "IPA structure invalid"; exit 1; }
       - uses: actions/upload-artifact@v4
         with:
-          name: Haijiao-unsigned-ipa
-          path: Haijiao-unsigned.ipa
+          name: hj-reader-unsigned-ipa
+          path: hj-reader-unsigned.ipa
+      - name: Publish Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(grep -m1 'CFBundleShortVersionString' project.yml | sed -E 's/.*: *"?([^"]+)"?/\1/')
+          TAG="v${VERSION}-build.${{ github.run_number }}"
+          gh release create "$TAG" hj-reader-unsigned.ipa \
+            --title "hj-reader $TAG" \
+            --notes "Unsigned IPA built from commit ${{ github.sha }}. Sign with SideStore/AltStore before installing. Requires iOS 17+."
