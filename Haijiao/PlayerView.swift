@@ -18,6 +18,7 @@ struct FullscreenPlayerView: View {
     @State private var seekPreview: Double?
     @State private var hideTask: Task<Void, Never>?
     @State private var timeObserver: Any?
+    @State private var orientation: UIInterfaceOrientationMask = .landscapeRight
     @StateObject private var pip = PiPManager()
 
     var body: some View {
@@ -57,6 +58,12 @@ struct FullscreenPlayerView: View {
                                     .font(.title2).foregroundStyle(.white.opacity(0.9))
                             }
                             Spacer()
+                            Button { rotateOrientation() } label: {
+                                Image(systemName: "rotate.right")
+                                    .font(.title3).foregroundStyle(.white)
+                                    .padding(.horizontal, 10).padding(.vertical, 5)
+                                    .background(Color.black.opacity(0.45)).clipShape(Capsule())
+                            }
                             if pip.isSupported {
                                 Button { pip.toggle() } label: {
                                     Image(systemName: "pip.enter")
@@ -170,7 +177,8 @@ struct FullscreenPlayerView: View {
     private func start() {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
-        requestOrientation(.landscape)
+        orientation = .landscapeRight
+        requestOrientation(orientation)
         player.play()
         player.rate = speed
         isPlaying = true
@@ -228,6 +236,18 @@ struct FullscreenPlayerView: View {
                 withAnimation(.easeInOut(duration: 0.25)) { showControls = false }
             }
         }
+    }
+
+    /// 每次点击旋转 90 度：右横屏 → 竖屏 → 左横屏 → 倒竖屏 → …
+    private func rotateOrientation() {
+        switch orientation {
+        case .landscapeRight: orientation = .portrait
+        case .portrait: orientation = .landscapeLeft
+        case .landscapeLeft: orientation = .portraitUpsideDown
+        default: orientation = .landscapeRight
+        }
+        requestOrientation(orientation)
+        scheduleHide()
     }
 
     private func requestOrientation(_ mask: UIInterfaceOrientationMask) {
