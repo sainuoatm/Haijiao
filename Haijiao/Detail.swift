@@ -146,10 +146,9 @@ struct TopicDetailView: View {
         .fullScreenCover(isPresented: $showGallery) {
             GalleryView(urls: gallery, index: galleryIndex)
         }
-        .sheet(item: Binding(get: { player.map { PlayerBox(player: $0) } },
-                             set: { if $0 == nil { player = nil } })) { box in
-            VideoPlayer(player: box.player).ignoresSafeArea()
-                .onAppear { box.player.play() }
+        .fullScreenCover(item: Binding(get: { player.map { PlayerBox(player: $0) } },
+                                       set: { if $0 == nil { player = nil } })) { box in
+            FullscreenPlayerView(player: box.player)
         }
     }
 
