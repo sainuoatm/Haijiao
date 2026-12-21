@@ -18,12 +18,13 @@ struct FullscreenPlayerView: View {
     @State private var seekPreview: Double?
     @State private var hideTask: Task<Void, Never>?
     @State private var timeObserver: Any?
+    @StateObject private var pip = PiPManager()
 
     var body: some View {
         GeometryReader { geo in
             ZStack {
                 Color.black.ignoresSafeArea()
-                PlayerLayerView(player: player)
+                PlayerLayerView(player: player, pip: pip)
                     .ignoresSafeArea()
                     .gesture(tapGestures(width: geo.size.width))
                     .gesture(dragGesture(width: geo.size.width))
@@ -56,6 +57,14 @@ struct FullscreenPlayerView: View {
                                     .font(.title2).foregroundStyle(.white.opacity(0.9))
                             }
                             Spacer()
+                            if pip.isSupported {
+                                Button { pip.toggle() } label: {
+                                    Image(systemName: "pip.enter")
+                                        .font(.title3).foregroundStyle(.white)
+                                        .padding(.horizontal, 10).padding(.vertical, 5)
+                                        .background(Color.black.opacity(0.45)).clipShape(Capsule())
+                                }
+                            }
                             Menu {
                                 ForEach([Float(0.5), 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { s in
                                     Button {
@@ -159,6 +168,8 @@ struct FullscreenPlayerView: View {
     // MARK: 播放控制
 
     private func start() {
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        try? AVAudioSession.sharedInstance().setActive(true)
         requestOrientation(.landscape)
         player.play()
         player.rate = speed
@@ -176,7 +187,7 @@ struct FullscreenPlayerView: View {
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         timeObserver = nil
         hideTask?.cancel()
-        player.pause()
+        if !pip.isActive { player.pause() }
         requestOrientation(.portrait)
     }
 
@@ -239,7 +250,12 @@ struct FullscreenPlayerView: View {
 
 struct PlayerLayerView: UIViewRepresentable {
     let player: AVPlayer
-    func makeUIView(context: Context) -> PlayerUIView { PlayerUIView(player: player) }
+    let pip: PiPManager
+    func makeUIView(context: Context) -> PlayerUIView {
+        let v = PlayerUIView(player: player)
+        pip.attach(layer: v.playerLayer)
+        return v
+    }
     func updateUIView(_ uiView: PlayerUIView, context: Context) {
         if uiView.playerLayer.player !== player { uiView.playerLayer.player = player }
     }
@@ -258,5 +274,36 @@ final class PlayerUIView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         playerLayer.frame = bounds
+    }
+}
+
+
+/// 画中画：按钮触发 + 切后台自动小窗（canStartAutomaticallyFromInline）
+final class PiPManager: NSObject, ObservableObject, AVPictureInPictureControllerDelegate {
+    @Published var isActive = false
+    var isSupported: Bool { AVPictureInPictureController.isPictureInPictureSupported() }
+    private var controller: AVPictureInPictureController?
+
+    func attach(layer: AVPlayerLayer) {
+        guard isSupported, controller == nil else { return }
+        controller = AVPictureInPictureController(playerLayer: layer)
+        controller?.delegate = self
+        controller?.canStartAutomaticallyFromInline = true
+    }
+
+    func toggle() {
+        guard let controller else { return }
+        if controller.isPictureInPictureActive {
+            controller.stopPictureInPicture()
+        } else {
+            controller.startPictureInPicture()
+        }
+    }
+
+    func pictureInPictureControllerWillStartPictureInPicture(_ c: AVPictureInPictureController) {
+        isActive = true
+    }
+    func pictureInPictureControllerDidStopPictureInPicture(_ c: AVPictureInPictureController) {
+        isActive = false
     }
 }
