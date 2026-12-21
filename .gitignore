@@ -1,0 +1,9 @@
+*.xcodeproj
+build/
+Payload/
+*.ipa
+token.json
+config.json
+login_body.json
+topics_body.json
+.DS_Store
