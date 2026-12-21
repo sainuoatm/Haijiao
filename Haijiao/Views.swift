@@ -132,11 +132,14 @@ struct HomeView: View {
             switch tab {
             case 0:
                 PagedTopicList { try await API.hotTopics(page: $0) }
+            case 1:
+                PagedTopicList { try await API.newsTopics(page: $0) }
             case 2:
                 FollowingListView()
+            case 3:
+                PagedTopicList { try await API.originalTopics(page: $0) }
             default:
-                ContentUnavailableView("\(tabs[tab]) - 功能开发中", systemImage: "hammer")
-                    .frame(maxHeight: .infinity)
+                PagedTopicList { try await API.recommendTopics(page: $0) }
             }
         }
         .navigationTitle("海角社区")

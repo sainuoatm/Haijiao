@@ -259,6 +259,52 @@ enum API {
         parsePage(try await request(path: "/api/topic/hot/topics?page=\(page)"), Topic.init)
     }
 
+
+    // 新闻/最新（接口来自公开客户端实现，未真机验证）
+    static func newsTopics(page: Int) async throws -> PageResult<Topic> {
+        parsePage(try await request(path: "/api/topic/node/news?page=\(page)&limit=20"), Topic.init)
+    }
+
+    static func nodeTopics(nodeId: Int, type: Int = 2, page: Int) async throws -> PageResult<Topic> {
+        parsePage(try await request(path: "/api/topic/node/topics?nodeId=\(nodeId)&type=\(type)&page=\(page)&limit=20"), Topic.init)
+    }
+
+    private static var nodeCache: [(id: Int, name: String)]?
+    // 节点列表 /api/topic/nodes_by_ver/v2，按名称找原创/推荐节点 id（未真机验证）
+    static func nodeId(named keyword: String) async throws -> Int? {
+        if nodeCache == nil {
+            let obj = try await request(path: "/api/topic/nodes_by_ver/v2?ver=0")
+            var found: [(Int, String)] = []
+            func walk(_ v: Any) {
+                if let d = v as? JSON {
+                    let name = jStr(d["name"].flatMap { $0 } ?? d["title"] ?? "")
+                    let id = Int(jStr(d["id"] ?? d["nodeId"] ?? "")) ?? 0
+                    if id > 0 && !name.isEmpty { found.append((id, name)) }
+                    d.values.forEach(walk)
+                } else if let a = v as? [Any] { a.forEach(walk) }
+            }
+            walk(obj)
+            nodeCache = found
+        }
+        return nodeCache?.first { $0.name.contains(keyword) }?.id
+    }
+
+    // 原创：节点名含「原创」；找不到退回全部节点最新
+    static func originalTopics(page: Int) async throws -> PageResult<Topic> {
+        if let id = try await nodeId(named: "原创") {
+            return try await nodeTopics(nodeId: id, page: page)
+        }
+        return try await nodeTopics(nodeId: 0, type: 1, page: page)
+    }
+
+    // 推荐：节点名含「推荐」；找不到退回热帖
+    static func recommendTopics(page: Int) async throws -> PageResult<Topic> {
+        if let id = try await nodeId(named: "推荐") {
+            return try await nodeTopics(nodeId: id, page: page)
+        }
+        return try await hotTopics(page: page)
+    }
+
     static func topicDetail(_ id: Int) async throws -> Topic {
         let obj = try await request(path: "/api/topic/\(id)")
         guard let d = obj as? JSON else { throw APIError.message("获取帖子详情失败") }
