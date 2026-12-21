@@ -227,7 +227,7 @@ enum API {
         return obj
     }
 
-    private static func page<T>(_ obj: Any, _ map: (JSON) -> T) -> PageResult<T> {
+    private static func parsePage<T>(_ obj: Any, _ map: (JSON) -> T) -> PageResult<T> {
         guard let d = obj as? JSON else { return PageResult(items: [], hasMore: false) }
         let results = (d["results"] as? [JSON] ?? []).map(map)
         var hasMore = false
@@ -256,7 +256,7 @@ enum API {
     }
 
     static func hotTopics(page: Int) async throws -> PageResult<Topic> {
-        page(try await request(path: "/api/topic/hot/topics?page=\(page)"), Topic.init)
+        parsePage(try await request(path: "/api/topic/hot/topics?page=\(page)"), Topic.init)
     }
 
     static func topicDetail(_ id: Int) async throws -> Topic {
@@ -276,23 +276,23 @@ enum API {
     }
 
     static func userTopics(userId: Int, type: Int, page: Int) async throws -> PageResult<Topic> {
-        page(try await request(path: "/api/topic/node/topics?page=\(page)&userId=\(userId)&type=\(type)"), Topic.init)
+        parsePage(try await request(path: "/api/topic/node/topics?page=\(page)&userId=\(userId)&type=\(type)"), Topic.init)
     }
 
     static func search(key: String, page: Int) async throws -> [Topic] {
         let body = "key=\(key.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? key)&node_id=0&page=\(page)"
         let obj = try await request(path: "/api/topic/search", method: "POST", formBody: body)
         if let arr = obj as? [JSON] { return arr.map(Topic.init) }
-        return page(obj, Topic.init).items
+        return parsePage(obj, Topic.init).items
     }
 
     static func followingUsers(page: Int, nickname: String = "") async throws -> PageResult<FollowingUser> {
         let q = nickname.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-        return page(try await request(path: "/api/user/favorite/usersV2?page=\(page)&limit=20&nickname=\(q)"), FollowingUser.init)
+        return parsePage(try await request(path: "/api/user/favorite/usersV2?page=\(page)&limit=20&nickname=\(q)"), FollowingUser.init)
     }
 
     static func favoriteTopics(folderId: String, page: Int) async throws -> PageResult<Topic> {
-        page(try await request(path: "/api/favorite/v2/topics?folderId=\(folderId)&page=\(page)&limit=20"), Topic.init)
+        parsePage(try await request(path: "/api/favorite/v2/topics?folderId=\(folderId)&page=\(page)&limit=20"), Topic.init)
     }
 
     static func addFavorite(topicId: Int, folderId: String) async throws {
