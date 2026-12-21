@@ -214,9 +214,36 @@ struct UserRef: Hashable {
 
 struct UserProfileView: View {
     let user: UserRef
+    @ObservedObject private var session = Session.shared
     @State private var type = 1
+    @State private var following: Bool?   // nil=未知/加载中
+    @State private var followBusy = false
+    @State private var followError: String?
+    private var isSelf: Bool { session.userId == String(user.id) }
     var body: some View {
         VStack(spacing: 0) {
+            if !isSelf {
+                HStack {
+                    Button {
+                        Task { await toggleFollow() }
+                    } label: {
+                        if followBusy {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Label(following == true ? "已关注" : "关注",
+                                  systemImage: following == true ? "checkmark" : "plus")
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(following == true ? .gray : .accentColor)
+                    .disabled(followBusy)
+                    if let followError {
+                        Text(followError).font(.caption).foregroundStyle(.red)
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal).padding(.top, 8)
+            }
             Picker("", selection: $type) {
                 Text("最新").tag(1)
                 Text("帖子").tag(0)
@@ -228,6 +255,32 @@ struct UserProfileView: View {
                 .id(type)
         }
         .navigationTitle(user.nickname.isEmpty ? "用户主页" : user.nickname)
+        .task { await loadFollowState() }
+    }
+
+    private func loadFollowState() async {
+        guard session.isLoggedIn, !isSelf else { return }
+        following = try? await API.isFollowing(userId: user.id, nickname: user.nickname)
+    }
+
+    private func toggleFollow() async {
+        guard session.isLoggedIn else {
+            followError = "请先在「我的」登录"
+            return
+        }
+        followBusy = true; followError = nil
+        do {
+            if following == true {
+                try await API.unfollowUser(userId: user.id)
+                following = false
+            } else {
+                try await API.followUser(userId: user.id)
+                following = true
+            }
+        } catch {
+            followError = error.localizedDescription
+        }
+        followBusy = false
     }
 }
 

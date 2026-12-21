@@ -302,6 +302,31 @@ enum API {
     static func removeFavorite(topicId: Int) async throws {
         _ = try await request(path: "/api/favorite/v2/delete?entityIds=\(topicId)&entityType=topic")
     }
+
+    // MARK: Follow user (JSBox 原版只有 usersV2 关注列表;关注/取消按收藏接口同构 entityType=user)
+    static func followUser(userId: Int) async throws {
+        _ = try await request(path: "/api/favorite/v2/add?entityType=user&entityId=\(userId)")
+    }
+
+    static func unfollowUser(userId: Int) async throws {
+        _ = try await request(path: "/api/favorite/v2/delete?entityIds=\(userId)&entityType=user")
+    }
+
+    /// 是否已关注:先按昵称搜关注列表,未命中再翻页扫描(上限 5 页)
+    static func isFollowing(userId: Int, nickname: String) async throws -> Bool {
+        if !nickname.isEmpty {
+            let r = try await followingUsers(page: 1, nickname: nickname)
+            if r.items.contains(where: { $0.userId == userId }) { return true }
+        }
+        var page = 1
+        while page <= 5 {
+            let r = try await followingUsers(page: page)
+            if r.items.contains(where: { $0.userId == userId }) { return true }
+            if !r.hasMore { break }
+            page += 1
+        }
+        return false
+    }
 }
 
 // MARK: - Image URL decode (ported from scripts/utils/imgDecode.js)
