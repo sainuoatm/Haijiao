@@ -18,9 +18,14 @@ final class HLSKeyLoader: NSObject, AVAssetResourceLoaderDelegate {
         return URLSession(configuration: cfg)
     }()
 
-    /// 为 m3u8 链接创建带真 key 还原的 AVURLAsset；非 m3u8 返回 nil。
+    /// 直接可播的媒体容器后缀：这些走原生直连，不包装成 HLS。
+    private static let directMediaExtensions: Set<String> = ["mp4", "mov", "m4v", "m4a", "mp3"]
+
+    /// 为 HLS 播放列表创建带真 key 还原的 AVURLAsset；
+    /// 直接媒体文件（mp4/mov/…）返回 nil，交给 AVPlayer 直连。
+    /// 不强制要求 `.m3u8` 后缀：海角视频接口偶尔返回无后缀的播放列表地址。
     static func makeAsset(for url: URL) -> (asset: AVURLAsset, loader: HLSKeyLoader)? {
-        guard url.pathExtension.lowercased() == "m3u8" else { return nil }
+        guard !Self.directMediaExtensions.contains(url.pathExtension.lowercased()) else { return nil }
         var comps = URLComponents()
         comps.scheme = playlistScheme
         comps.host = "playlist"
@@ -68,21 +73,37 @@ final class HLSKeyLoader: NSObject, AVAssetResourceLoaderDelegate {
         }
     }
 
+    /// 把子播放列表 URL 包成 hjhls scheme，交给 ResourceLoader 再拦截。
+    private static func wrapPlaylist(_ absolute: URL) -> String {
+        var comps = URLComponents()
+        comps.scheme = playlistScheme
+        comps.host = "playlist"
+        comps.queryItems = [URLQueryItem(name: "u", value: absolute.absoluteString)]
+        return comps.url?.absoluteString ?? absolute.absoluteString
+    }
+
     /// 改写播放列表：key URI -> hjkey scheme；子播放列表 -> hjhls scheme；
     /// 其余相对 URI（分片等）-> 绝对 https 地址。
     static func rewritePlaylist(_ text: String, playlistURL: URL) -> String {
         func rewriteURIAttribute(in line: String, transform: (URL) -> String) -> String? {
             guard let re = try? NSRegularExpression(pattern: #"URI="([^"]+)""#),
-                  let m = re.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
-                  let full = Range(m.range, in: line),
-                  let valueRange = Range(m.range(at: 1), in: line),
+                  let match = re.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
+                  let full = Range(match.range, in: line),
+                  let valueRange = Range(match.range(at: 1), in: line),
                   let absolute = URL(string: String(line[valueRange]), relativeTo: playlistURL)?.absoluteURL
             else { return nil }
             return line.replacingCharacters(in: full, with: "URI=\"\(transform(absolute))\"")
         }
+        // #EXT-X-STREAM-INF 下一行必然是变体播放列表（哪怕没有 .m3u8 后缀）
+        var nextLineIsPlaylist = false
         return text.components(separatedBy: "\n").map { line in
             let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("#EXT-X-STREAM-INF") {
+                nextLineIsPlaylist = true
+                return line
+            }
             if trimmed.hasPrefix("#EXT-X-KEY") {
+                nextLineIsPlaylist = false
                 return rewriteURIAttribute(in: line) { keyURL in
                     var comps = URLComponents()
                     comps.scheme = keyScheme
@@ -95,21 +116,25 @@ final class HLSKeyLoader: NSObject, AVAssetResourceLoaderDelegate {
                 } ?? line
             }
             if trimmed.hasPrefix("#") {
-                // EXT-X-MEDIA / EXT-X-MAP 等带 URI 属性的行：相对地址绝对化
-                return rewriteURIAttribute(in: line) { $0.absoluteString } ?? line
+                nextLineIsPlaylist = false
+                // EXT-X-MEDIA / EXT-X-I-FRAME-STREAM-INF / EXT-X-MAP 等带 URI 属性的行：
+                // 指向播放列表的包成 hjhls，其余绝对化。
+                return rewriteURIAttribute(in: line) { uri in
+                    let ext = uri.pathExtension.lowercased()
+                    if ext == "m3u8" || (ext.isEmpty && trimmed.hasPrefix("#EXT-X-MEDIA")) {
+                        return Self.wrapPlaylist(uri)
+                    }
+                    return uri.absoluteString
+                } ?? line
             }
             if trimmed.isEmpty { return line }
             guard let absolute = URL(string: trimmed, relativeTo: playlistURL)?.absoluteURL else {
+                nextLineIsPlaylist = false
                 return line
             }
-            if absolute.pathExtension.lowercased() == "m3u8" {
-                var comps = URLComponents()
-                comps.scheme = playlistScheme
-                comps.host = "playlist"
-                comps.queryItems = [URLQueryItem(name: "u", value: absolute.absoluteString)]
-                return comps.url?.absoluteString ?? absolute.absoluteString
-            }
-            return absolute.absoluteString
+            let isPlaylist = nextLineIsPlaylist || absolute.pathExtension.lowercased() == "m3u8"
+            nextLineIsPlaylist = false
+            return isPlaylist ? Self.wrapPlaylist(absolute) : absolute.absoluteString
         }.joined(separator: "\n")
     }
 
@@ -141,7 +166,7 @@ final class HLSKeyLoader: NSObject, AVAssetResourceLoaderDelegate {
               !pad.isEmpty else {
             return fakeKey
         }
-        return Data(fakeKey.enumerated().map { i, byte in byte ^ pad[i % pad.count] })
+        return Data(fakeKey.enumerated().map { index, byte in byte ^ pad[index % pad.count] })
     }
 
     // MARK: - Helpers
@@ -162,6 +187,9 @@ final class HLSKeyLoader: NSObject, AVAssetResourceLoaderDelegate {
         if let dataRequest = request.dataRequest {
             let offset = Int(dataRequest.requestedOffset)
             if offset < data.count {
+                // 注意：isByteRangeAccessSupported = false 时，AVFoundation 即使先发一个
+                // requestedLength=2 的探测请求，也期望拿到整份数据；若按 requestedLength
+                // 截断会报 "Cannot Open"（-11828/-12847）。所以这里一律返回剩余全部字节。
                 dataRequest.respond(with: data.subdata(in: offset..<data.count))
             }
         }
