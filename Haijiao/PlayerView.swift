@@ -278,7 +278,7 @@ final class PlayerUIView: UIView {
 }
 
 
-/// 画中画：按钮触发 + 切后台自动小窗（canStartAutomaticallyFromInline）
+/// 画中画：按钮触发 + 切后台自动小窗（canStartPictureInPictureAutomaticallyFromInline）
 final class PiPManager: NSObject, ObservableObject, AVPictureInPictureControllerDelegate {
     @Published var isActive = false
     var isSupported: Bool { AVPictureInPictureController.isPictureInPictureSupported() }
@@ -288,7 +288,7 @@ final class PiPManager: NSObject, ObservableObject, AVPictureInPictureController
         guard isSupported, controller == nil else { return }
         controller = AVPictureInPictureController(playerLayer: layer)
         controller?.delegate = self
-        controller?.canStartAutomaticallyFromInline = true
+        controller?.canStartPictureInPictureAutomaticallyFromInline = true
     }
 
     func toggle() {
