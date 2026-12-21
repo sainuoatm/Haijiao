@@ -6,25 +6,21 @@ import AVKit
 struct DecodedImage: View {
     let remoteUrl: String?
     var contentMode: ContentMode = .fill
-    @State private var realUrl: String?
+    /// 降采样上限（像素）：列表缩略图小、详情大图大，分开缓存。
+    var maxPixel: Int = 600
+    @State private var image: UIImage?
 
     var body: some View {
         Group {
-            if let realUrl, let url = URL(string: realUrl) {
-                AsyncImage(url: url) { phase in
-                    if let image = phase.image {
-                        image.resizable().aspectRatio(contentMode: contentMode)
-                    } else {
-                        placeholder
-                    }
-                }
+            if let image {
+                Image(uiImage: image).resizable().aspectRatio(contentMode: contentMode)
             } else {
                 placeholder
             }
         }
         .task(id: remoteUrl) {
             guard let remoteUrl else { return }
-            realUrl = await ImgDecode.realUrl(for: remoteUrl)
+            image = await ImagePipeline.shared.image(remoteUrl: remoteUrl, maxPixel: maxPixel)
         }
     }
     private var placeholder: some View {
@@ -41,7 +37,7 @@ struct TopicRow: View {
     let topic: Topic
     var body: some View {
         HStack(spacing: 12) {
-            DecodedImage(remoteUrl: topic.coverRemoteUrl)
+            DecodedImage(remoteUrl: topic.coverRemoteUrl, maxPixel: 300)
                 .frame(width: 96, height: 72)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             VStack(alignment: .leading, spacing: 6) {

@@ -159,7 +159,7 @@ struct TopicDetailView: View {
         case .text(let t):
             Text(t).font(.body).textSelection(.enabled)
         case .image(let url):
-            DecodedImage(remoteUrl: url, contentMode: .fit)
+            DecodedImage(remoteUrl: url, contentMode: .fit, maxPixel: 1200)
                 .frame(maxWidth: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .onTapGesture {
@@ -174,7 +174,7 @@ struct TopicDetailView: View {
             if let door = topic.doors.first(where: { $0.id == id }) {
                 NavigationLink(value: door.id) {
                     HStack(spacing: 10) {
-                        DecodedImage(remoteUrl: door.imgUrl.isEmpty ? nil : door.imgUrl)
+                        DecodedImage(remoteUrl: door.imgUrl.isEmpty ? nil : door.imgUrl, maxPixel: 300)
                             .frame(width: 100, height: 80)
                             .clipShape(RoundedRectangle(cornerRadius: 8))
                         VStack(alignment: .leading, spacing: 4) {
@@ -210,6 +210,10 @@ struct TopicDetailView: View {
             let t = try await API.topicDetail(topicId)
             topic = t
             favorited = !t.folderId.isEmpty
+            let imgs = parseContent(t.content).compactMap {
+                if case .image(let u) = $0 { return u } else { return nil }
+            }
+            await ImagePipeline.shared.prefetch(remoteUrls: Array(imgs.prefix(6)), maxPixel: 1200)
             error = nil
         } catch {
             self.error = "加载失败: \(error.localizedDescription)"
@@ -265,10 +269,18 @@ struct GalleryView: View {
             Color.black.ignoresSafeArea()
             TabView(selection: $index) {
                 ForEach(urls.indices, id: \.self) { i in
-                    DecodedImage(remoteUrl: urls[i], contentMode: .fit).tag(i)
+                    DecodedImage(remoteUrl: urls[i], contentMode: .fit, maxPixel: 2048).tag(i)
                 }
             }
             .tabViewStyle(.page)
+            .onChange(of: index) { _, i in
+                let near = [i - 1, i + 1].filter { urls.indices.contains($0) }.map { urls[$0] }
+                Task { await ImagePipeline.shared.prefetch(remoteUrls: near, maxPixel: 2048) }
+            }
+            .task {
+                let near = [index - 1, index + 1].filter { urls.indices.contains($0) }.map { urls[$0] }
+                await ImagePipeline.shared.prefetch(remoteUrls: near, maxPixel: 2048)
+            }
             VStack {
                 HStack {
                     Spacer()
