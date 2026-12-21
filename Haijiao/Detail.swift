@@ -84,6 +84,7 @@ struct TopicDetailView: View {
     @State private var galleryIndex = 0
     @State private var showGallery = false
     @State private var player: AVPlayer?
+    @State private var keyLoader: HLSKeyLoader?
     @AppStorage("folderId") private var folderId = ""
     @AppStorage("pids") private var pids = ""
 
@@ -236,7 +237,14 @@ struct TopicDetailView: View {
         do {
             let urlStr = try await API.videoUrl(videoId: video.id, resourceId: resourceId)
             guard let url = URL(string: urlStr) else { message = "视频链接无效"; return }
-            player = AVPlayer(url: url)
+            if let (asset, loader) = HLSKeyLoader.makeAsset(for: url) {
+                // 加密 HLS：拦截 key 请求还原真 key（见 HLSKeyLoader）
+                keyLoader = loader
+                player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+            } else {
+                keyLoader = nil
+                player = AVPlayer(url: url)
+            }
         } catch {
             message = "获取视频失败: \(error.localizedDescription)"
         }
